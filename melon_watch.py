@@ -279,18 +279,25 @@ def notify_desktop(title: str, message: str) -> None:
         pass
 
 
-def send_webhook(message: str) -> bool:
-    """선택적 원격 알림 (텔레그램/슬랙/디스코드). 하나라도 보냈으면 True."""
-    sent = False
+# 일부 서비스(특히 Cloudflare 뒤의 디스코드)는 기본 Python-urllib UA를 403으로 막음
+_WEBHOOK_UA = "Mozilla/5.0 (compatible; melon-watch/1.0; +https://github.com/od-su-dang/Macro)"
+
+
+def send_webhook(message: str):
+    """선택적 원격 알림 (텔레그램/슬랙/디스코드). (설정한 개수, 전송 성공 개수) 반환."""
+    configured = 0
+    sent = 0
 
     tg_token = os.environ.get("TELEGRAM_BOT_TOKEN")
     tg_chat = os.environ.get("TELEGRAM_CHAT_ID")
     if tg_token and tg_chat:
+        configured += 1
         try:
             url = f"https://api.telegram.org/bot{tg_token}/sendMessage"
             payload = urllib.parse.urlencode({"chat_id": tg_chat, "text": message}).encode()
-            urllib.request.urlopen(urllib.request.Request(url, data=payload), timeout=10)
-            sent = True
+            req = urllib.request.Request(url, data=payload, headers={"User-Agent": _WEBHOOK_UA})
+            urllib.request.urlopen(req, timeout=10)
+            sent += 1
         except Exception as e:  # noqa: BLE001
             print(f"  (텔레그램 전송 실패: {e})")
 
@@ -301,16 +308,18 @@ def send_webhook(message: str) -> bool:
         hook = os.environ.get(env_key)
         if not hook:
             continue
+        configured += 1
         try:
             payload = json.dumps({key: message}).encode()
-            req = urllib.request.Request(hook, data=payload,
-                                         headers={"Content-Type": "application/json"})
+            req = urllib.request.Request(
+                hook, data=payload,
+                headers={"Content-Type": "application/json", "User-Agent": _WEBHOOK_UA})
             urllib.request.urlopen(req, timeout=10)
-            sent = True
+            sent += 1
         except Exception as e:  # noqa: BLE001
             print(f"  ({label} 전송 실패: {e})")
 
-    return sent
+    return configured, sent
 
 
 # ────────────────────────────── 유틸 ──────────────────────────────
@@ -360,10 +369,13 @@ def main() -> int:
         if not args.no_sound:
             play_sound(2)
         notify_desktop("멜론 취소표 알림 (테스트)", "이렇게 알림이 옵니다 ✅")
-        if send_webhook("멜론 취소표 알림 테스트 ✅ (이 메시지가 보이면 웹훅 정상)"):
-            print("  웹훅 전송 완료.")
-        else:
+        configured, sent = send_webhook("멜론 취소표 알림 테스트 ✅ (이 메시지가 보이면 웹훅 정상)")
+        if configured == 0:
             print("  웹훅 미설정 — 로컬 알림(소리/데스크톱)만 사용됩니다.")
+        elif sent == configured:
+            print(f"  웹훅 전송 완료 ({sent}/{configured}).")
+        else:
+            print(f"  웹훅 일부 실패 ({sent}/{configured} 전송) — 위 오류 메시지 확인.")
         return 0
 
     if not os.path.exists(args.curl_file):
