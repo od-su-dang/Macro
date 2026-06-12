@@ -1,0 +1,26 @@
+예시 파일입니다. 아래 안내대로 "진짜" 요청을 복사해 request.curl 로 저장하세요.
+
+[순서]
+1) 크롬/엣지/파이어폭스에서 멜론티켓 로그인
+2) 예매하기 → 날짜/회차 선택 → "좌석 선택" 화면까지 진입
+   (취소표를 노리는 그 회차의 좌석 화면이어야 합니다)
+3) F12(개발자도구) → Network 탭 → 필터 입력칸에  summary  입력
+4) 'summary.json' 요청을 클릭 → 우클릭 → Copy → "Copy as cURL (bash)"
+   (크롬/엣지: "Copy as cURL (bash)"  /  파이어폭스: "Copy as cURL")
+5) 복사한 내용을 통째로  request.curl  파일에 붙여넣고 저장
+6) python3 melon_watch.py 실행
+
+붙여넣으면 대략 이런 모양입니다 (쿠키/파라미터 값은 본인 것):
+
+curl 'https://ticket.melon.com/tktapi/product/block/summary.json?v=1' \
+  -H 'accept: */*' \
+  -H 'content-type: application/x-www-form-urlencoded; charset=UTF-8' \
+  -H 'cookie: JSESSIONID=여기에본인세션값; 그외쿠키들...' \
+  -H 'referer: https://ticket.melon.com/reservation/popup/onestop.htm?...' \
+  --data-raw 'prodId=213346&pocCode=SC0000&scheduleNo=1&perfDate=20260801&seatGradeNo=0&corpCodeNo=' \
+  --compressed
+
+※ 세션은 시간이 지나면 만료됩니다. 도구가 "세션 만료/차단 가능성" 경고를 반복하면
+   좌석 화면에서 위 과정을 다시 해서 request.curl 을 새로 저장하세요.
+※ 이 파일(request.curl)에는 본인 로그인 쿠키가 들어있으니 절대 공유/커밋하지 마세요.
+   (.gitignore 에 의해 자동으로 커밋에서 제외됩니다)
