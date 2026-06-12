@@ -54,9 +54,25 @@ def load_env(path: str = ".env") -> None:
 
 
 # ────────────────────────────── cURL 파싱 ──────────────────────────────
+def _decode_cmd_curl(text: str) -> str:
+    """Windows 'Copy as cURL (cmd)' (^" 따옴표, 줄끝 ^, ^&/^% 이스케이프) → 일반 텍스트."""
+    text = re.sub(r"\^\r?\n[ \t]*", "", text)        # 줄 끝 ^ 로 이어진 줄 연결
+    out, i, n = [], 0, len(text)
+    while i < n:                                       # ^X -> X (cmd 이스케이프 해제)
+        if text[i] == "^" and i + 1 < n:
+            out.append(text[i + 1]); i += 2
+        else:
+            out.append(text[i]); i += 1
+    return "".join(out)
+
+
 def parse_curl(curl_text: str) -> dict:
-    """브라우저 'Copy as cURL (bash)' 결과를 method/url/headers/data로 분해."""
-    text = curl_text.strip().replace("\\\n", " ").replace("^\n", " ").replace("`\n", " ")
+    """브라우저 'Copy as cURL' 결과(bash/cmd 모두)를 method/url/headers/data로 분해."""
+    text = curl_text.strip()
+    if '^"' in text or re.search(r"\^\r?\n", text):    # Windows cmd 형식
+        text = _decode_cmd_curl(text)
+    else:                                              # bash / PowerShell
+        text = text.replace("\\\n", " ").replace("`\n", " ")
     tokens = shlex.split(text, posix=True)
     if tokens and tokens[0] == "curl":
         tokens = tokens[1:]
@@ -66,10 +82,6 @@ def parse_curl(curl_text: str) -> dict:
     headers: dict[str, str] = {}
     data = None
 
-    take_value = {"-X", "--request", "-H", "--header", "-b", "--cookie",
-                  "-A", "--user-agent", "-e", "--referer",
-                  "--data", "--data-raw", "--data-binary", "--data-ascii",
-                  "-d", "--data-urlencode"}
     no_value = {"--compressed", "-s", "--silent", "-L", "--location", "-k",
                 "--insecure", "-i", "--include", "-#", "--progress-bar",
                 "-v", "--verbose", "-g", "--globoff", "-S", "--show-error",
@@ -177,7 +189,9 @@ def parse_summary(status, text: str):
     try:
         data = extract_json(text)
     except Exception:
-        raise AuthError(f"응답을 JSON으로 해석 불가 (HTTP {status}). 세션 만료/봇 차단 가능성.")
+        raise AuthError(
+            f"응답을 JSON으로 해석 불가 (HTTP {status}). 세션 만료/봇 차단 가능성. "
+            f"앞부분: {text[:120]!r}")
 
     summary = None
     if isinstance(data, dict):
@@ -208,6 +222,7 @@ def parse_summary(status, text: str):
                 "floorName": item.get("floorName", item.get("floorNm", "")),
                 "areaNo": item.get("areaNo", ""),
                 "areaName": item.get("areaName", item.get("areaNm", "")),
+                "gradeName": item.get("seatGradeName", item.get("seatGradeNm", item.get("gradeName", ""))),
                 "count": cnt,
             })
     return available, total
@@ -216,9 +231,10 @@ def parse_summary(status, text: str):
 def fmt_blocks(blocks) -> str:
     parts = []
     for b in blocks:
-        name = str(b["floorName"] or "").strip()
-        area = str(b["areaName"] or "").strip()
-        label = (name + (" " + area if area else "")).strip() or f"구역{b['areaNo']}"
+        bits = [str(b.get(k) or "").strip() for k in ("floorName", "areaName", "gradeName")]
+        label = " ".join(x for x in bits if x)
+        if not label:
+            label = f"구역{b['areaNo']}" if b.get("areaNo") not in ("", None) else "좌석"
         parts.append(f"{label}({b['count']}석)")
     return ", ".join(parts)
 
@@ -357,6 +373,7 @@ def build_argparser() -> argparse.ArgumentParser:
     p.add_argument("--no-sound", action="store_true", help="소리 알림 끄기")
     p.add_argument("--once", action="store_true", help="한 번만 확인하고 종료 (요청 동작 테스트용)")
     p.add_argument("--test-alert", action="store_true", help="알림(소리/데스크톱/웹훅)만 테스트하고 종료")
+    p.add_argument("--debug", action="store_true", help="응답 원문을 출력 (구조 진단용)")
     return p
 
 
@@ -426,6 +443,9 @@ def main() -> int:
             poll += 1
             status, text = fetch(spec)
             now = datetime.now().strftime("%H:%M:%S")
+            if args.debug or args.once:
+                preview = " ".join(text[:300].split())
+                print(f"  [응답] HTTP {status} · {len(text)}B · {preview}")
 
             try:
                 available, total = parse_summary(status, text)
