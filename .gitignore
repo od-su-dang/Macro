@@ -1,0 +1,11 @@
+# 세션 쿠키가 들어있는 실제 요청 파일 — 절대 커밋하지 마세요!
+request.curl
+*.curl
+!request.curl.example
+
+# 환경설정(웹훅 토큰 등)
+.env
+
+# 파이썬
+__pycache__/
+*.pyc
